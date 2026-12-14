@@ -32,6 +32,12 @@ LINE = (
 
 MAX_CHARS = 160
 
+# Anchors the joke depends on: the apology up front, the lost
+# glasses in the middle, and the hired-to-help twist closing it.
+# If a future edit drops or reorders any of these, fail loudly
+# instead of silently shipping a weaker line.
+ANCHORS = ("Sorry I'm late", "lost my glasses", "hired to help")
+
 
 def check(line: str) -> None:
     """Raise ValueError unless the line satisfies the bounty gate."""
@@ -52,6 +58,20 @@ def check(line: str) -> None:
     # One sentence: exactly one terminal full stop, at the end.
     if line.count(".") != 1 or not line.endswith("."):
         raise ValueError("line must be a single sentence")
+    # Clean typography: single spaces only, no tabs, no stray
+    # quote marks wrapping the line, one spaced em dash.
+    if "  " in line or "\t" in line:
+        raise ValueError("line must use single spaces only")
+    if line[0] in "\"'“”" or line[-2] in "\"'“”":
+        raise ValueError("line must not be wrapped in quote marks")
+    if line.count(" — ") != 1:
+        raise ValueError("line must contain exactly one spaced em dash")
+    # Joke anchors present and in order.
+    positions = [line.find(anchor) for anchor in ANCHORS]
+    if any(pos < 0 for pos in positions):
+        raise ValueError("line is missing a joke anchor")
+    if positions != sorted(positions):
+        raise ValueError("joke anchors are out of order")
 
 
 def output_path() -> Path:
@@ -74,10 +94,16 @@ def main() -> int:
     written = path.read_bytes()
     if written != payload:
         raise RuntimeError("entry.txt does not match the intended line")
+    if written.startswith(b"\xef\xbb\xbf"):
+        raise RuntimeError("entry.txt must not start with a UTF-8 BOM")
+    if b"\r" in written:
+        raise RuntimeError("entry.txt must use LF, not CRLF")
     text = written.decode("utf-8")
     if text.count("\n") != 1 or not text.endswith("\n"):
         raise RuntimeError("entry.txt must be exactly one LF-terminated line")
-    check(text.rstrip("\n"))
+    if text[:-1] != LINE:
+        raise RuntimeError("entry.txt line differs from the chosen excuse")
+    check(text[:-1])
 
     print(text, end="")
     return 0
